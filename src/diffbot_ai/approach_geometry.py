@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Pure geometry helpers. These functions do not command a robot."""
 
 import math

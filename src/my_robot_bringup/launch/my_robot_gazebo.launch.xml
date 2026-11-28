@@ -1,8 +1,9 @@
-<launch>
+ <launch>
     <arg name="gui" default="true" description="Start the Gazebo graphical client" />
     <arg name="use_rviz" default="true" description="Start RViz" />
+    <arg name="world" default="test_world.world" description="World file in my_robot_bringup/worlds" />
     <let name="urdf_path" value="$(find-pkg-share my_robot_description)/urdf/my_robot.urdf.xacro" />
-    <let name="world_path" value="$(find-pkg-share my_robot_bringup)/worlds/test_world.world" />
+    <let name="world_path" value="$(find-pkg-share my_robot_bringup)/worlds/$(var world)" />
     <let name="controllers" value="$(find-pkg-share my_robot_bringup)/config/controllers.yaml" />
     <let name="rviz_config_path" value="$(find-pkg-share my_robot_bringup)/rviz/urdf_config.rviz" />
 
@@ -24,7 +25,7 @@
 
     <node pkg="ros_gz_sim" exec="create" args="-world default -topic /robot_description -name my_robot" output="screen" />
     <node pkg="ros_gz_bridge" exec="parameter_bridge" output="screen"
-          args="/world/default/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo">
+          args="/world/default/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan /camera/image@sensor_msgs/msg/Image[gz.msgs.Image /camera/depth_image@sensor_msgs/msg/Image[gz.msgs.Image /camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo">
         <remap from="/world/default/clock" to="/clock" />
     </node>
 

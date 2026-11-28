@@ -1,0 +1,9 @@
+# Named places for LLM navigation in simulation, in the map frame (metres, yaw in radians).
+# The simulated map origin is the robot spawn point, so these equal Gazebo world coordinates.
+# Verify any new entry in RViz before using it.
+locations:
+  home:        {x: 0.0,  y: 0.0,  yaw: 0.0}
+  center:      {x: 6.0,  y: 1.5,  yaw: 0.0}
+  far end:     {x: 12.0, y: 1.5,  yaw: 0.0}
+  north side:  {x: 7.0,  y: 4.2,  yaw: 0.0}
+  south side:  {x: 9.0,  y: -1.2, yaw: 0.0}

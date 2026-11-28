@@ -9,12 +9,12 @@ endif()
 find_package(ament_cmake REQUIRED)
 
 install(
-  DIRECTORY launch rviz worlds config
+  DIRECTORY launch rviz worlds config maps
   DESTINATION share/${PROJECT_NAME}/
 )
 
 install(
-  PROGRAMS scripts/twist_stamper.py
+  PROGRAMS scripts/twist_stamper.py scripts/sim_wander.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -1151,5 +1151,50 @@
       </link>
       <static>1</static>
     </model>
+    <model name='red_box'>
+      <static>true</static>
+      <pose>3.5 1.2 0.2 0 0 0</pose>
+      <link name='link'>
+        <collision name='collision'><geometry><box><size>0.4 0.4 0.4</size></box></geometry></collision>
+        <visual name='visual'>
+          <geometry><box><size>0.4 0.4 0.4</size></box></geometry>
+          <material>
+            <ambient>1 0 0 1</ambient>
+            <diffuse>1 0 0 1</diffuse>
+            <specular>0 0 0 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name='green_cylinder'>
+      <static>true</static>
+      <pose>5.5 -1.0 0.25 0 0 0</pose>
+      <link name='link'>
+        <collision name='collision'><geometry><cylinder><radius>0.15</radius><length>0.5</length></cylinder></geometry></collision>
+        <visual name='visual'>
+          <geometry><cylinder><radius>0.15</radius><length>0.5</length></cylinder></geometry>
+          <material>
+            <ambient>0 0.9 0 1</ambient>
+            <diffuse>0 0.9 0 1</diffuse>
+            <specular>0 0 0 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name='blue_ball'>
+      <static>true</static>
+      <pose>7.5 0.4 0.22 0 0 0</pose>
+      <link name='link'>
+        <collision name='collision'><geometry><sphere><radius>0.22</radius></sphere></geometry></collision>
+        <visual name='visual'>
+          <geometry><sphere><radius>0.22</radius></sphere></geometry>
+          <material>
+            <ambient>0 0 1 1</ambient>
+            <diffuse>0 0 1 1</diffuse>
+            <specular>0 0 0 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
 </world>
 </sdf>

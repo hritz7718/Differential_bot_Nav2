@@ -80,7 +80,9 @@ ros2 launch my_robot_bringup my_robot_gazebo.launch.xml gui:=false use_rviz:=fal
 `gui` controls Gazebo's client; `use_rviz` independently controls RViz. The
 headless server still needs an Ogre 2 rendering backend for LiDAR and camera.
 The simulation uses `/clock`, `/cmd_vel` (`geometry_msgs/msg/Twist`), `/odom`,
-`/joint_states`, `/scan`, `/camera/image_raw`, and `/camera/camera_info`.
+`/joint_states`, `/scan`, and the RGB-D camera topics `/camera/image` (RGB),
+`/camera/depth_image` (32FC1, metres, aligned to the colour image),
+`/camera/camera_info` and `/camera/points`.
 The existing command adapter stamps `/cmd_vel` for Jazzy's controller. For a
 brief manual motion check in another sourced terminal:
 
@@ -129,9 +131,22 @@ ros2 launch my_robot_bringup navigation.launch.py \
 
 In RViz, set **Fixed Frame** to `map`, use **2D Pose Estimate** to set the robot's starting position and heading, then send a **2D Goal Pose**.
 
-A saved map is required for this launch and is not included in the repository. The map must match the Gazebo world: mismatched walls or an incorrect initial pose can cause AMCL pose jumps and misaligned costmaps.
+A map of the simulated world is included at `src/my_robot_bringup/maps/sim_world.yaml`; regenerate it with SLAM Toolbox if you change the world. The map must match the Gazebo world: mismatched walls or an incorrect initial pose can cause AMCL pose jumps and misaligned costmaps.
 
 In the Extras folder, I have saved a template file to manipulate the robot through without using RViz 2D Goal pose buttons, u can run the python files with your coordinates and it will run automatically.
+
+## LLM navigation in simulation
+
+Command the simulated robot in plain language. The LLM only turns a sentence into a validated,
+multi-step plan ("go to the bottle" becomes find_object then go_to_object); Nav2 does all the
+driving and YOLO + the depth camera find the objects. The live YOLO view is on `/yolo/image`.
+Full setup (Ollama model, venv, commands, how each step works) is in
+[src/diffbot_ai/README.md](src/diffbot_ai/README.md).
+
+```bash
+ros2 launch diffbot_ai sim_ai.launch.py     # terminal 1 (uses ~/robotics/.venvs/diffbot_ai for YOLO)
+ros2 run diffbot_ai task_client.py          # terminal 2
+```
 
 ## Robot configuration
 

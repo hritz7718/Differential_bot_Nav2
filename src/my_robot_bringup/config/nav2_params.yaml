@@ -38,6 +38,13 @@ amcl:
     z_rand: 0.5
     z_short: 0.05
     scan_topic: /scan
+    # Simulation: the robot spawns at the map origin (0, 0) facing +x.
+    set_initial_pose: true
+    initial_pose:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+      yaw: 0.0
 
 bt_navigator:
   ros__parameters:

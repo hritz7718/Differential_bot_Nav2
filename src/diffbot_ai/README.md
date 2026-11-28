@@ -5,6 +5,91 @@ disabled by default. Do not enable it on physical hardware until an independent,
 readily accessible motor-power emergency stop is fitted and all tests below have
 been performed. Unplugging a wire is not an adequate emergency stop.
 
+## Simulation quick start
+
+### One-time setup
+
+```bash
+# 1. YOLO: reuse the existing venv ~/robotics/.venvs/diffbot_ai (PyTorch + CUDA + ultralytics).
+#    The detectors do not use cv_bridge, so NumPy 2 in that venv is fine. Nothing to install.
+# 2. Planner model. The client (not Ollama) picks the first installed of qwen2.5:3b, 7b, 1.5b, 14b.
+#    On a 4 GB GPU shared with YOLO use the 3B; a 7B needs partial CPU offload and is slower.
+ollama pull qwen2.5:3b
+# 3. Build
+cd ~/robotics/Differential_bot_Nav2 && source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install && source install/setup.bash
+```
+
+`sim_ai.launch.py` uses `~/robotics/.venvs/diffbot_ai/bin/python` automatically when it exists
+(override with `python:=...`). If the GPU runs short of memory, run YOLO on the CPU with
+`yolo_device:=cpu`.
+
+The first launch of `yolo_world.world` downloads chair, person, table, bottle and backpack
+models from Gazebo Fuel, so it needs internet once.
+
+### Run
+
+```bash
+ros2 launch diffbot_ai sim_ai.launch.py     # terminal 1
+ros2 run diffbot_ai task_client.py          # terminal 2 (add --model qwen2.5:7b to force a model)
+```
+
+Useful launch arguments: `detector:=color` (no YOLO; red box / green cylinder / blue ball),
+`yolo_model:=yolov8s-worldv2.pt` (open vocabulary, see below), `yolo_device:=cpu`,
+`world:=test_world.world`, `gui:=false use_rviz:=false` (headless).
+
+### Seeing what YOLO sees
+
+The annotated live image (boxes, labels, distances) is published on **`/yolo/image`**:
+
+```bash
+ros2 run rqt_image_view rqt_image_view /yolo/image
+```
+
+or in RViz: Add -> By topic -> `/yolo/image` -> Image. Other useful topics: `/ai/detections`
+(3D points), `/ai/vocabulary` (what can be detected), `/ai/status` (what the robot is doing),
+`/ai/goal_preview` (the Nav2 goal about to be sent).
+
+### What you can say
+
+The LLM breaks a sentence into an ordered plan of generic steps; nothing about the world is
+hard-coded in the prompt. Examples:
+
+| You say | Plan |
+| --- | --- |
+| `search the room and tell me what you can see` | survey_room, report_objects |
+| `what do you see?` | report_objects |
+| `go to the bottle` | find_object bottle, go_to_object bottle |
+| `go to the chair and stay 1 metre away` | find_object, go_to_object (stop 1 m) |
+| `go to the far end then come back to where you started` | go_to_location, go_to_location start |
+| `move forward 1.5 m then turn left` | move 1.5, turn 90 |
+| `go to x 8 y 1.5` | go_to_point |
+| `remember this spot as dock` / `go to the dock` | save_location, go_to_location |
+| `stop` | cancels immediately (never goes through the LLM) |
+
+Steps: `look_around`, `survey_room`, `find_object`, `go_to_object`, `go_to_location`,
+`go_to_point`, `move`, `turn`, `wait`, `report_objects`, `save_location`, `stop`.
+
+How a step works:
+
+* **Search** (`find_object`, and `go_to_object` when the object is unknown): rotate a full turn
+  in steps looking at each; if not found, visit viewpoints spread over the free space of the map
+  (`survey_viewpoints`) and look around at each, stopping as soon as the object is seen.
+* **Memory**: every detection is transformed into the map frame and merged into an object
+  memory (a sighting must repeat to count). `report_objects` reads it, and `go_to_object` drives
+  to a remembered object, then refines on a live sighting when it arrives.
+* **Names**: the detector publishes its vocabulary. Names the LLM picks are re-matched to it
+  ("phone" -> "cell phone"); unknown names are rejected with the list of what the detector
+  knows. With an open-vocabulary YOLO-World model any new name is sent to the detector on
+  `/ai/detect_classes` before the plan starts, so unseen kinds of object can be searched for.
+* **Safety checks**: every goal is checked against the map; the plan is cancelled on `stop`, a lost
+  client heartbeat, a step timeout or the plan timeout; the executor only sends Nav2 actions.
+
+Planner quality depends on the model: the 3B handles typical multi-step requests; the 1.5B is
+weak at them, and a 7B is better but slower on this GPU. `python3 src/diffbot_ai/ai_task_preview.py` previews plans with no ROS.
+
+Unit tests (pure logic only): `python3 -m pytest src/diffbot_ai`.
+
 ## Architecture
 
 * Pi, ROS 2 Jazzy: RealSense driver, robot bringup, Nav2, collision monitor,
