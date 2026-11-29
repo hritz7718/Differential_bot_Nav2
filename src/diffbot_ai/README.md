@@ -143,6 +143,11 @@ publish `image_rect_raw` or may align depth to unrectified color. Configure an
 appropriate rectification/alignment pipeline and adjust the launch topic
 arguments. Do not use estimated object points until this is verified.
 
+> **Hardware:** follow [docs/AI_PHYSICAL.md](../../docs/AI_PHYSICAL.md). The launch commands in the
+> older "Preview-only procedure" below are superseded: use `ros2 launch diffbot_ai ai_pi.launch.py`
+> and `ai_laptop.launch.py` (installed launch files), which now cover the plan-based executor,
+> the RealSense frame bridge and conservative limits (`allow_motion`, `allow_roaming`, `max_move_m`).
+
 ## Preview-only procedure
 
 These commands are provided for the operator to run; they have not been tested

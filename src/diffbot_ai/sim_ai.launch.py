@@ -55,6 +55,7 @@ def generate_launch_description():
     executor = Node(
         package='diffbot_ai', executable='task_executor.py', output='screen',
         parameters=[sim_time, {'allow_motion': LaunchConfiguration('allow_motion'),
+                               'allow_roaming': True, 'max_move_m': 3.0,
                                'locations_file': LaunchConfiguration('locations')}])
 
     return LaunchDescription([

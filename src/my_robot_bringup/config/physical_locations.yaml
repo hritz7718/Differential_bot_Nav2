@@ -1,0 +1,7 @@
+# Named places for the REAL robot, in the map frame of your saved physical map
+# (metres, yaw in radians). Leave empty until you have mapped the room and verified each
+# point in RViz against the live scan. The executor also adds `start` (where it was launched).
+# Example:
+#   locations:
+#     door:  {x: 2.4, y: 0.6, yaw: 0.0}
+locations: {}

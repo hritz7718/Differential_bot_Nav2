@@ -1,0 +1,161 @@
+I wrote all of this code in this chat, so I'm explaining from memory and haven't re-read the files.
+
+## The big picture
+
+Three layers, each limited to its own job:
+
+| Layer | Job | May it move the robot? |
+| --- | --- | --- |
+| **LLM (Qwen via Ollama)** | Turns your sentence into a plan (JSON) | No. It is only text. |
+| **Executor** | Validates the plan, then runs it step by step | Only by sending Nav2 action goals |
+| **Nav2 and controllers** | Path planning, obstacle avoidance and wheel commands | Yes, with collision-monitor protection |
+
+The LLM never produces a velocity, and the executor never publishes `/cmd_vel`.
+
+## File by file (`src/diffbot_ai/`)
+
+**[task_protocol.py](src/diffbot_ai/task_protocol.py)** is the rulebook. It defines what a plan may contain and rejects anything else.
+- `ACTIONS` is the full vocabulary: `look_around`, `survey_room`, `find_object`, `go_to_object`, `go_to_location`, `go_to_point`, `move`, `turn`, `wait`, `report_objects`, `save_location`, `stop`.
+- `PLAN_SCHEMA` is the JSON shape. Ollama is forced to follow it, so the model can't ramble.
+- `parse_plan()` checks the plan and returns a cleaned version. It rejects an unknown action, extra fields, duplicate keys or a missing target.
+- Limits it enforces: at most 12 steps, `move` ±3 m, `turn` ±360° (left positive), `wait` 0–60 s, `stop_distance_m` 0.4–3 m, coordinates ±100 m. A plan containing `stop` is reduced to just the stop.
+- Helpers: `make_step`, `stop_plan` and `describe_step` for the readable text.
+
+**[ai_task_preview.py](src/diffbot_ai/ai_task_preview.py)** is the planner, the part that talks to the LLM.
+- `build_messages()` builds the prompt: the action list, rules, known places, detector vocabulary, objects visible now, a dozen worked examples and your last three exchanges.
+- `interpret()` calls Ollama with `format=PLAN_SCHEMA`, temperature 0 and a 180 s timeout.
+- `resolve_plan()` fixes names afterwards using `resolve_name()` (exact, plural, partial, then fuzzy matching):
+  - "phone" becomes "cell phone".
+  - An object put in `go_to_location` is switched to `go_to_object`, and the reverse.
+  - Unknown names are rejected, unless the detector is open-vocabulary.
+- `pick_model()` chooses the first installed of qwen2.5 3b, 7b, 1.5b, 14b (client-side logic, not Ollama's).
+- `warm_up()` preloads the model. Run the file directly to preview plans with no ROS.
+
+**[task_client.py](src/diffbot_ai/task_client.py)** is the terminal you type in. It is a ROS node.
+- It listens to `/ai/locations`, `/ai/vocabulary`, `/ai/detections` and `/ai/status`.
+- It publishes `/ai/task`, `/ai/heartbeat` every 0.5 s, and `/ai/detect_classes`.
+- `handle()` runs: plan, resolve names, show the plan, ask y/N, send. `stop`, `halt` and `cancel` skip the LLM.
+- `wait_for_reply()` warns if the executor stays silent.
+- Flags: `--model`, `--endpoint`, `--once "<text>"`, `--yes`, `--wait`.
+
+**[task_executor.py](src/diffbot_ai/task_executor.py)** is the robot-side brain. It runs on the robot.
+- **Input:** `on_task()` checks the message envelope, parses the plan and requires a fresh client heartbeat. With `allow_motion:=false` it only previews. Otherwise it starts the plan.
+- **Runner:** each step is a Python generator, driven by `tick()` at 10 Hz.
+  - `guard()` raises a cancel on a stop request, a lost heartbeat (more than 2 s) or the plan deadline.
+  - `run_action()` sends one Nav2 action and waits for it.
+- **Motion helpers:**
+  - `nav_to()` checks the goal against the map, publishes `/ai/goal_preview`, then sends `NavigateToPose`.
+  - `rotate()` uses `Spin`.
+  - `drive_straight()` uses `DriveOnHeading` or `BackUp`.
+- **Perception:** `on_detection()` turns each detected object from camera coordinates into map coordinates using TF. It also feeds the object memory.
+- **Steps:** `run_step()` dispatches them.
+  - `look_around()` rotates in 0.8 rad steps, pausing to look, and stops early when the target is found.
+  - `survey_room()` and `find_object()` look around, then visit survey viewpoints from the map.
+  - `go_to_object()` drives to a standoff point, using a remembered position if needed, then refines on a live sighting.
+- **Key parameters:**
+
+| Parameter | Default |
+| --- | --- |
+| `allow_motion` | false |
+| `plan_timeout` | 900 s |
+| `step_timeout` | 180 s |
+| `heartbeat_timeout` | 2 s |
+| `search_step_rad` | 0.8 |
+| `survey_spacing_m` | 3.0 |
+| `survey_max_points` | 6 |
+| `memory_min_sightings` | 2 |
+| `memory_merge_radius_m` | 0.6 |
+| `move_speed_mps` | 0.1 |
+| `check_goal_in_map` | true |
+| `locations_file` | none |
+
+**[world_model.py](src/diffbot_ai/world_model.py)** is pure logic with no ROS.
+- `ObjectMemory` merges sightings by label and distance. An object only counts as known after 2 sightings, which filters one-frame false positives. Entries expire after 15 minutes.
+- `survey_viewpoints()` picks look-around spots spread over the map's free space.
+- `summarize()` and `format_summary()` produce the "bottle (2.3 m away, in view now)" text.
+
+**[approach_geometry.py](src/diffbot_ai/approach_geometry.py)** has two geometry helpers.
+- `deproject_rectified()` turns a pixel plus depth into a 3D point.
+- `approach_pose()` returns a goal that stops a set distance before the target.
+
+**[rgbd_detection.py](src/diffbot_ai/rgbd_detection.py)** is the YOLO node.
+- It syncs the RGB, depth and camera-info topics and runs YOLO about every 0.3 s.
+- For each box it takes the median depth of the central region and converts it to a 3D point.
+- It publishes `/ai/detections`, the annotated image on `/yolo/image` plus `/yolo/camera_info`, and a latched `/ai/vocabulary`.
+- A model with "world" in its name runs open-vocabulary, and new names arrive on `/ai/detect_classes`.
+- Parameters: `model`, `confidence` 0.35, `period_seconds` 0.3, `device`, `min_depth_m` 0.15, `max_depth_m` 9.5.
+
+**[sim_color_detector.py](src/diffbot_ai/sim_color_detector.py)** is the colour fallback, enabled with `detector:=color`. It finds the red box, green cylinder and blue ball and publishes the same message formats.
+
+**[ros_images.py](src/diffbot_ai/ros_images.py)** converts ROS image messages to and from NumPy without `cv_bridge`, which fails with NumPy 2.
+
+**Launch files:**
+- [sim_ai.launch.py](src/diffbot_ai/sim_ai.launch.py) starts Gazebo, then after 8 s Nav2, YOLO and the executor. Arguments include `detector`, `python`, `yolo_model`, `yolo_device`, `world`, `map`, `locations`, `allow_motion`, `gui` and `use_rviz`.
+- `ai_pi.launch.py` and `ai_laptop.launch.py` are the original hardware-oriented launches. They use RealSense topics and are unchanged apart from file permissions.
+
+## The robot stack it plugs into
+
+- **Gazebo launch** (`my_robot_gazebo.launch.xml`): world, robot, `ros_gz_bridge` for the camera, depth and scan topics, `diff_drive_controller`, and `twist_stamper.py`.
+- **Nav2** (`navigation.launch.py` with `nav2_params.yaml`): the map server (`maps/sim_world.yaml`), AMCL with the initial pose at the origin, planner, controller, behaviours (`spin`, `drive_on_heading`, `backup`), velocity smoother and collision monitor.
+- **Named places** (`config/sim_locations.yaml`) are loaded by the executor, which adds `start` automatically.
+
+## Flow chart
+
+```
+ YOU type: "go to the bottle"
+      │
+      ▼
+┌──────────────── task_client.py ────────────────┐   HTTP    ┌────────────────────┐
+│ prompt = actions + places + vocabulary + seen  │──────────►│ Ollama (Qwen 3B)    │
+│          + examples + last 3 turns             │◄──────────│ JSON plan (schema)  │
+│ parse_plan -> resolve_plan -> show -> y/N      │           └────────────────────┘
+└───────┬───────────────────────▲────────────────┘
+        │ /ai/task (plan)       │ /ai/status, /ai/locations
+        │ /ai/heartbeat 0.5 s   │ /ai/vocabulary, /ai/detections
+        │ /ai/detect_classes ──────────────────────────────┐ (open-vocab only)
+        ▼                       │                          ▼
+┌─────────────────────── task_executor.py (robot) ──────────────┐   ┌─── rgbd_detection.py ───┐
+│ on_task: validate + heartbeat check                           │   │ /camera/image  RGB      │
+│ tick (10 Hz) runs the plan, one generator step at a time:     │   │ /camera/depth_image     │
+│   find_object: look_around -> survey viewpoints -> look       │   │ /camera/camera_info     │
+│   go_to_object: standoff goal from memory or live sighting    │◄──│ YOLO -> 3D points       │
+│   report_objects, move, turn, wait, save_location, ...        │   │ /ai/detections          │
+│ guard(): stop / heartbeat lost / timeout -> cancel            │   │ /yolo/image + camera_info│
+│ on_detection: camera -> map via TF -> ObjectMemory            │   │ /ai/vocabulary          │
+└───┬───────────────┬───────────────┬───────────────┬───────────┘   └───────────▲─────────────┘
+    │ navigate_to_  │ spin          │ drive_on_     │ backup                    │
+    │ pose          │               │ heading       │                           │
+    ▼               ▼               ▼               ▼                           │
+┌────────────────────────────── Nav2 ───────────────────────────────┐          │
+│ planner -> controller -> velocity_smoother -> collision_monitor     │          │
+│ AMCL (map->odom) on /scan and /map; behaviors: spin/drive/backup    │          │
+└────────────────────────────┬────────────────────────────────────────┘          │
+                             ▼ /cmd_vel                                           │
+                    twist_stamper.py ──► /diff_drive_controller/cmd_vel           │
+                             ▼                                                    │
+┌──────────────────────── Gazebo simulation ────────────────────────┐           │
+│ diff_drive_controller (wheels, /odom, odom->base TF)               │           │
+│ LiDAR /scan, RGB-D camera ──(ros_gz_bridge)───────────────────────────────────┘
+│ world: walls, shelf, cabinet, Fuel objects                         │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+## What happens on "go to the bottle"
+
+1. The client builds the prompt, and Qwen returns `find_object bottle` then `go_to_object bottle`.
+2. `resolve_plan` matches "bottle" to the detector's vocabulary, and you confirm.
+3. The executor checks the heartbeat and starts the plan.
+4. In `find_object`, YOLO feeds detections through `on_detection` into the object memory. The robot rotates in steps until the bottle has been seen twice. If it hasn't been found after a full turn, it drives to survey viewpoints and repeats.
+5. In `go_to_object`, `approach_pose` computes a goal 0.5 m before the bottle. `nav_to` checks the goal is on a free map cell and sends it to Nav2.
+6. Nav2 drives the robot. The collision monitor can stop it near obstacles.
+7. The executor measures the final distance from TF and reports `done`.
+
+## Safety nets
+
+- A lost client heartbeat cancels the plan within about 2 s.
+- The step and plan timeouts also cancel it.
+- A `stop` command is handled on receipt and bypasses the LLM.
+- Goals outside the map or on obstacles are rejected.
+- Nothing moves unless `allow_motion` is true, and only the sim launch sets it.
+
+I haven't changed any code or notes in this reply.

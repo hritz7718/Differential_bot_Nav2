@@ -83,6 +83,11 @@ class TaskExecutor(Node):
         self.declare_parameter('memory_merge_radius_m', 0.6)
         self.declare_parameter('memory_ttl_s', 900.0)
         self.declare_parameter('move_speed_mps', 0.1)
+        # Hardware-safe defaults; sim_ai.launch.py relaxes them for the simulated robot only.
+        # allow_roaming: let search/survey drive to viewpoints. False = rotate in place only.
+        self.declare_parameter('allow_roaming', False)
+        # Longest straight `move` step accepted; longer plans are rejected before any motion.
+        self.declare_parameter('max_move_m', 1.0)
 
         self.publisher = self.create_publisher(String, '/ai/status', 10)
         self.preview = self.create_publisher(PoseStamped, '/ai/goal_preview', 10)
@@ -178,7 +183,7 @@ class TaskExecutor(Node):
 
     def survey_points(self):
         grid = self.map
-        if grid is None:
+        if grid is None or not self.param('allow_roaming'):
             return []
         info = grid.info
         data = np.array(grid.data, dtype=np.int16).reshape(info.height, info.width)
@@ -201,7 +206,12 @@ class TaskExecutor(Node):
         timeout = float(self.param('detection_timeout'))
         age = (self.get_clock().now().nanoseconds - (sec * 1_000_000_000 + nanosec)) / 1e9
         if not -0.5 <= age <= timeout:
-            return  # stale frame, or the clocks are not synchronised
+            # stale frame, or the clocks are not synchronised (typical for a laptop + Pi setup)
+            self.get_logger().warn(
+                f'Detection frame ignored: its timestamp is {age:.2f} s from this machine\'s clock. '
+                'If this repeats, synchronise clocks (chrony) between the detector and the robot.',
+                throttle_duration_sec=5.0)
+            return
         sensor_time = Time(seconds=sec, nanoseconds=nanosec, clock_type=self.get_clock().clock_type)
         map_frame = self.param('map_frame')
         try:
@@ -289,6 +299,10 @@ class TaskExecutor(Node):
             heartbeat = self.heartbeats.get(session)
             if heartbeat is None or time.monotonic() - heartbeat > float(self.param('heartbeat_timeout')):
                 raise ValueError('Client heartbeat missing')
+            limit = float(self.param('max_move_m'))
+            for step in steps:
+                if step['action'] == 'move' and abs(step['amount']) > limit:
+                    raise ValueError(f"move {step['amount']:g} m exceeds the limit of {limit:g} m (max_move_m)")
             listing = '; '.join(describe_step(s) for s in steps)
             if not self.param('allow_motion'):
                 self.report('preview', f'Plan (motion disabled): {listing}', request_id)

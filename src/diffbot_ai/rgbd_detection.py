@@ -18,6 +18,7 @@ a NumPy 2 PyTorch venv works).
 Input depth must be aligned with the (rectified) colour image; depth in 16UC1 mm or 32FC1 m.
 """
 
+import copy
 import json
 import os
 import time
@@ -67,6 +68,7 @@ class RgbdDetection(Node):
         self.declare_parameter('device', '')
         self.info = None
         self.last_inference = 0.0
+        self.distortion_warned = False
 
         model_path = os.path.expanduser(str(self.get_parameter('model').value))
         self.open_vocab = 'world' in os.path.basename(model_path).lower()
@@ -85,7 +87,11 @@ class RgbdDetection(Node):
                              reliability=ReliabilityPolicy.RELIABLE)
         self.publisher = self.create_publisher(String, '/ai/detections', 10)
         self.vocab_pub = self.create_publisher(String, '/ai/vocabulary', latched)
-        self.image_pub = self.create_publisher(Image, self.get_parameter('annotated_topic').value, 5)
+        annotated_topic = self.get_parameter('annotated_topic').value
+        self.image_pub = self.create_publisher(Image, annotated_topic, 5)
+        # RViz's Camera display looks for <image topic base>/camera_info next to the image.
+        self.info_pub = self.create_publisher(
+            CameraInfo, annotated_topic.rsplit('/', 1)[0] + '/camera_info', 5)
         self.create_subscription(String, '/ai/detect_classes', self.on_classes, 10)
         self.publish_vocabulary()
 
@@ -125,6 +131,11 @@ class RgbdDetection(Node):
 
     def on_info(self, msg):
         self.info = msg
+        if not self.distortion_warned and any(abs(v) > 1e-3 for v in msg.d):
+            self.distortion_warned = True
+            self.get_logger().warn(
+                'CameraInfo has non-zero distortion coefficients: 3D points assume a rectified image '
+                'and will be inaccurate. Use a rectified colour stream.')
 
     def intrinsics(self):
         info = self.info
@@ -189,6 +200,9 @@ class RgbdDetection(Node):
             self.publisher.publish(message)
             image_msg = bgr_to_image(annotated, color.header)
             self.image_pub.publish(image_msg)
+            annotated_info = copy.copy(info)
+            annotated_info.header = color.header
+            self.info_pub.publish(annotated_info)
         except (ValueError, TypeError, RuntimeError) as exc:
             self.get_logger().error(f'Failed to process RGB-D frame: {exc}', throttle_duration_sec=5.0)
 

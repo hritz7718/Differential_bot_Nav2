@@ -26,6 +26,9 @@ Gazebo Harmonic, Nav2. Packages in `src/`: `my_robot_description` (xacro), `my_r
   the calling shell command (use `[x]` bracket trick or PIDs).
 - YOLO runs from `~/robotics/.venvs/diffbot_ai` (PyTorch+CUDA, NumPy 2). Planner LLM via Ollama;
   GPU is an RTX 2050 (4 GB): prefer `qwen2.5:3b`.
+- Hardware safety: the sim launch's relaxed defaults (`allow_motion`, `allow_roaming:=True`,
+  `max_move_m:=3`) must never carry over to `ai_pi.launch.py`, which stays conservative
+  (preview-only, no roaming, `max_move_m` 1.0). Hardware checklist: `docs/AI_PHYSICAL.md`.
 - Commits/pushes only when the user asks.
 
 ## Entry points

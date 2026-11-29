@@ -1,6 +1,6 @@
 # PROGRESS
 
-Last updated: 2026-11-28. Replace stale entries; keep this to one screen.
+Last updated: 2026-11-29. Replace stale entries; keep this to one screen.
 
 ## Goal
 
@@ -39,6 +39,18 @@ about the world. Hardware use is a later phase.
 - Pre-existing failures (also on original code): `test_physical_navigation`,
   `test_simulated_lidar_and_drive_remain_available`.
 
+## Hardware readiness (2026-11-29)
+
+- Done in code: `ai_pi.launch.py`/`ai_laptop.launch.py` rewritten (installed launch files; Node-based
+  executor, RealSense frame bridge `camera_link_optical` -> `camera_color_optical_frame`, venv python,
+  RealSense topic defaults); executor params `allow_roaming` (default false), `max_move_m` (1.0),
+  clock-sync warning; detector warns on distorted CameraInfo; `config/physical_locations.yaml`
+  (empty template); `docs/AI_PHYSICAL.md` checklist. Only py_compile run; NOT run on hardware.
+- Unverified assumptions: RealSense topic names (`color/image_raw`, `aligned_depth_to_color/image_raw`),
+  frame id, `rgb_camera.color_profile` param names. Checklist step 2 verifies them.
+- Still needed from the user: real-room map, measured camera mount in `camera.xacro`, clock sync,
+  e-stop, supervised test ladder.
+
 ## Bugs found and fixed this session
 
 - Executor crashed on start (`self.handle` clashes with `Node.handle`) -> `goal_handle`.
@@ -54,6 +66,6 @@ about the world. Hardware use is a later phase.
 
 ## Next step
 
-User re-runs `sim_ai.launch.py` + `task_client.py` and reports what the plans/robot do. Fix from
+User runs the sim end to end (still unconfirmed), then follows `docs/AI_PHYSICAL.md` for hardware. User re-runs `sim_ai.launch.py` + `task_client.py` and reports what the plans/robot do. Fix from
 the terminal-1 log and the `[robot]` status lines. Then: tune search/survey, consider planner
 robustness (retry on invalid JSON), later hardware bring-up.
